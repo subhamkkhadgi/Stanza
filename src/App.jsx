@@ -1,678 +1,388 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
+  Feather,
   Plus,
   Search,
   Download,
   Upload,
   Trash2,
-  Copy,
-  Check,
-  Moon,
-  Sun,
-  Feather,
-  FileText,
   ArrowLeft,
   Tag,
   X,
-  CheckCircle2,
-  Clock,
-  Sparkles,
-} from 'lucide-react';
+  Check,
+  Moon,
+  Sun,
+  Copy,
+  FileText,
+} from "lucide-react";
 
-const STORAGE_KEY = 'poetry_drafts_v1';
+const STORAGE_KEY = "poetry_drafts_v1";
 
-// Seed data for first-time visitors when localStorage is empty
-const SEED_POEMS = [
-  {
-    id: 'poem-seed-1',
-    title: '',
-    content:
-      'Streetlights hum through the quiet rain,\nHalf a thought caught on the windowpane.',
-    status: 'draft',
-    tags: ['night', 'rain'],
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(),
-    updatedAt: new Date(Date.now() - 1000 * 60 * 18).toISOString(),
-  },
-  {
-    id: 'poem-seed-2',
-    title: 'Morning Tea',
-    content:
-      'Steam rises slow from the ceramic rim,\nThe kitchen still holds a piece of night.\nThen sunlight spills across the wooden sill,\nAnd turns the quiet heavy room to bright.',
-    status: 'finished',
-    tags: ['morning', 'calm'],
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 48).toISOString(),
-    updatedAt: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
-  },
-];
-
-// Utility: format relative timestamp (e.g., "Just now", "18m ago", "2d ago")
-function formatRelativeTime(isoString) {
-  if (!isoString) return '';
-  const diffMs = Date.now() - new Date(isoString).getTime();
-  const diffSec = Math.floor(diffMs / 1000);
-  if (diffSec < 45) return 'Just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  if (diffDay < 30) return `${diffDay}d ago`;
-  return new Date(isoString).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-  });
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
-// Utility: count non-empty lines and total words
-function getPoemStats(text) {
-  const trimmed = (text || '').trim();
-  if (!trimmed) return { lines: 0, words: 0 };
-  const lines = trimmed
-    .split('\n')
-    .filter((line) => line.trim().length > 0).length;
-  const words = trimmed.split(/\s+/).filter(Boolean).length;
-  return { lines, words };
+function formatTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const diff = Date.now() - ts;
+  if (diff < 60_000) return "just now";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h`;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-// Utility: derive display title from poem object
-function getDisplayTitle(poem) {
-  if (poem.title && poem.title.trim()) return poem.title.trim();
-  const firstLine = (poem.content || '')
-    .split('\n')
-    .find((l) => l.trim().length > 0);
-  if (firstLine) {
-    return firstLine.trim().length > 36
-      ? firstLine.trim().slice(0, 36) + '…'
-      : firstLine.trim();
-  }
-  return 'Untitled Draft';
+function countLines(text) {
+  if (!text || !text.trim()) return 0;
+  return text.split(/\r?\n/).filter((l) => l.trim().length > 0).length;
 }
 
-// Load poems safely from localStorage
+function countWords(text) {
+  if (!text || !text.trim()) return 0;
+  return text.trim().split(/\s+/).length;
+}
+
 function loadPoems() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_POEMS));
-      return SEED_POEMS;
-    }
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
-  } catch (err) {
-    console.error('Failed to load poems from localStorage:', err);
+  } catch {
     return [];
   }
 }
 
 export default function App() {
-  const [poems, setPoems] = useState(() => loadPoems());
-  const [activeId, setActiveId] = useState(() => {
-    const initial = loadPoems();
-    const firstDraft = initial.find((p) => p.status === 'draft');
-    return firstDraft ? firstDraft.id : initial[0]?.id || null;
-  });
-
-  // UI state
-  const [darkMode, setDarkMode] = useState(() => {
-    try {
-      return localStorage.getItem('stanza_theme') === 'dark';
-    } catch {
-      return false;
-    }
-  });
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterTab, setFilterTab] = useState('all'); // 'all' | 'draft' | 'finished'
-  const [mobileShowEditor, setMobileShowEditor] = useState(false);
-
-  // Editor controlled state for smooth typing & debounced auto-save
-  const [draftTitle, setDraftTitle] = useState('');
-  const [draftContent, setDraftContent] = useState('');
-  const [draftTagsInput, setDraftTagsInput] = useState('');
-  const [saveState, setSaveState] = useState('saved'); // 'saved' | 'saving'
+  const [poems, setPoems] = useState(loadPoems);
+  const [activeId, setActiveId] = useState(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all"); // all | draft | finished
+  const [dark, setDark] = useState(true);
+  const [savedToast, setSavedToast] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [toast, setToast] = useState(null);
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [mobileView, setMobileView] = useState("list"); // list | editor
 
-  const textareaRef = useRef(null);
-  const fileInputRef = useRef(null);
-  const saveTimerRef = useRef(null);
-  const shouldFocusEndRef = useRef(false);
+  const bodyRef = useRef(null);
+  const importRef = useRef(null);
+  const toastTimer = useRef(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(poems));
+      setSavedToast(true);
+      clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => setSavedToast(false), 1200);
+    } catch {
+      // Storage full or unavailable
+    }
+  }, [poems]);
 
   const activePoem = useMemo(
     () => poems.find((p) => p.id === activeId) || null,
     [poems, activeId]
   );
 
-  // Persist theme preference
-  useEffect(() => {
-    try {
-      localStorage.setItem('stanza_theme', darkMode ? 'dark' : 'light');
-    } catch {
-      // ignore storage errors
-    }
-  }, [darkMode]);
+  const filteredPoems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return poems
+      .filter((p) => (filter === "all" ? true : p.status === filter))
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          (p.title || "").toLowerCase().includes(q) ||
+          (p.body || "").toLowerCase().includes(q) ||
+          (p.tags || []).some((t) => t.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }, [poems, query, filter]);
 
-  // Inject Google Fonts (Playfair Display & Inter) for refined typography
-  useEffect(() => {
-    const id = 'stanza-google-fonts';
-    if (!document.getElementById(id)) {
-      const link = document.createElement('link');
-      link.id = id;
-      link.rel = 'stylesheet';
-      link.href =
-        'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Playfair+Display:wght@500;600&display=swap';
-      document.head.appendChild(link);
-    }
-  }, []);
-
-  // Persist poems array to localStorage whenever it changes
-  const persistPoems = (updatedList) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
-    } catch (err) {
-      console.error('Failed to save to localStorage:', err);
-      showToast('Storage full or blocked by browser.', 'error');
-    }
-  };
-
-  // Show temporary notification banner
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => {
-      setToast((prev) => (prev?.message === message ? null : prev));
-    }, 2800);
-  };
-
-  // Sync editor fields when switching active poem
-  useEffect(() => {
-    if (activePoem) {
-      setDraftTitle(activePoem.title || '');
-      setDraftContent(activePoem.content || '');
-      setDraftTagsInput((activePoem.tags || []).join(', '));
-      setSaveState('saved');
-    } else {
-      setDraftTitle('');
-      setDraftContent('');
-      setDraftTagsInput('');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId]);
-
-  // Focus textarea and move cursor to the very end when opening a poem
-  useEffect(() => {
-    if (shouldFocusEndRef.current && textareaRef.current) {
-      const el = textareaRef.current;
+  function focusBodyAtEnd() {
+    requestAnimationFrame(() => {
+      const el = bodyRef.current;
+      if (!el) return;
       el.focus();
       const len = el.value.length;
       el.setSelectionRange(len, len);
-      el.scrollTop = el.scrollHeight;
-      shouldFocusEndRef.current = false;
-    }
-  }, [activeId, draftContent, mobileShowEditor]);
+    });
+  }
 
-  // Debounced auto-save to localStorage
-  const scheduleSave = (id, updates) => {
-    if (!id) return;
-    setSaveState('saving');
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-
-    saveTimerRef.current = setTimeout(() => {
-      setPoems((prev) => {
-        const next = prev.map((p) =>
-          p.id === id
-            ? {
-                ...p,
-                ...updates,
-                updatedAt: new Date().toISOString(),
-              }
-            : p
-        );
-        persistPoems(next);
-        return next;
-      });
-      setSaveState('saved');
-    }, 400);
-  };
-
-  const handleTitleChange = (e) => {
-    const val = e.target.value;
-    setDraftTitle(val);
-    scheduleSave(activeId, { title: val });
-  };
-
-  const handleContentChange = (e) => {
-    const val = e.target.value;
-    setDraftContent(val);
-    scheduleSave(activeId, { content: val });
-  };
-
-  const handleTagsChange = (e) => {
-    const val = e.target.value;
-    setDraftTagsInput(val);
-    const parsedTags = val
-      .split(',')
-      .map((t) => t.trim().toLowerCase())
-      .filter(Boolean);
-    scheduleSave(activeId, { tags: Array.from(new Set(parsedTags)) });
-  };
-
-  const handleSelectPoem = (id) => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    shouldFocusEndRef.current = true;
-    setActiveId(id);
-    setMobileShowEditor(true);
-  };
-
-  const handleNewPoem = () => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    const now = new Date().toISOString();
-    const newPoem = {
-      id: `poem-${Date.now()}`,
-      title: '',
-      content: '',
-      status: 'draft',
+  function createPoem(initialBody = "") {
+    const now = Date.now();
+    const poem = {
+      id: uid(),
+      title: "",
+      body: initialBody,
       tags: [],
+      status: "draft",
       createdAt: now,
       updatedAt: now,
     };
-    const next = [newPoem, ...poems];
-    setPoems(next);
-    persistPoems(next);
-    shouldFocusEndRef.current = true;
-    setActiveId(newPoem.id);
-    setMobileShowEditor(true);
-    setFilterTab((prev) => (prev === 'finished' ? 'all' : prev));
-  };
+    setPoems((prev) => [poem, ...prev]);
+    setActiveId(poem.id);
+    setMobileView("editor");
+    focusBodyAtEnd();
+  }
 
-  const handleToggleStatus = () => {
-    if (!activePoem) return;
-    const nextStatus = activePoem.status === 'draft' ? 'finished' : 'draft';
-    const next = poems.map((p) =>
-      p.id === activePoem.id
-        ? { ...p, status: nextStatus, updatedAt: new Date().toISOString() }
-        : p
+  function openPoem(id) {
+    setActiveId(id);
+    setMobileView("editor");
+    focusBodyAtEnd();
+  }
+
+  function updatePoem(patch) {
+    if (!activeId) return;
+    setPoems((prev) =>
+      prev.map((p) =>
+        p.id === activeId ? { ...p, ...patch, updatedAt: Date.now() } : p
+      )
     );
-    setPoems(next);
-    persistPoems(next);
-    showToast(
-      nextStatus === 'finished'
-        ? 'Marked as Finished'
-        : 'Moved back to Drafts'
-    );
-  };
+  }
 
-  const confirmDeletePoem = () => {
-    if (!deleteTarget) return;
-    const next = poems.filter((p) => p.id !== deleteTarget.id);
-    setPoems(next);
-    persistPoems(next);
-    if (activeId === deleteTarget.id) {
-      setActiveId(next[0]?.id || null);
-      setMobileShowEditor(false);
+  function deletePoem(id) {
+    setPoems((prev) => prev.filter((p) => p.id !== id));
+    if (activeId === id) {
+      setActiveId(null);
+      setMobileView("list");
     }
-    setDeleteTarget(null);
-    showToast('Poem deleted');
-  };
+  }
 
-  // Export all poems as timestamped JSON backup
-  const handleExportAllJson = () => {
-    try {
-      const dateStr = new Date().toISOString().slice(0, 10);
-      const blob = new Blob([JSON.stringify(poems, null, 2)], {
-        type: 'application/json',
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `stanza-poems-backup-${dateStr}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast(`Exported ${poems.length} poem(s) as JSON`);
-    } catch {
-      showToast('Failed to export backup', 'error');
-    }
-  };
-
-  // Import poems from a JSON backup file (merges by id, keeping latest)
-  const handleImportJson = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      try {
-        const imported = JSON.parse(ev.target.result);
-        if (!Array.isArray(imported)) {
-          throw new Error('Invalid format');
-        }
-        const validItems = imported.filter(
-          (item) => item && typeof item.id === 'string' && typeof item.content === 'string'
-        );
-        if (validItems.length === 0) {
-          showToast('No valid poems found in file', 'error');
-          return;
-        }
-        const map = new Map();
-        poems.forEach((p) => map.set(p.id, p));
-        let added = 0;
-        validItems.forEach((item) => {
-          if (!map.has(item.id)) {
-            added += 1;
-            map.set(item.id, {
-              id: item.id,
-              title: item.title || '',
-              content: item.content || '',
-              status: item.status === 'finished' ? 'finished' : 'draft',
-              tags: Array.isArray(item.tags) ? item.tags : [],
-              createdAt: item.createdAt || new Date().toISOString(),
-              updatedAt: item.updatedAt || new Date().toISOString(),
-            });
-          } else {
-            const existing = map.get(item.id);
-            if (new Date(item.updatedAt) > new Date(existing.updatedAt)) {
-              map.set(item.id, item);
-            }
-          }
-        });
-        const merged = Array.from(map.values());
-        setPoems(merged);
-        persistPoems(merged);
-        if (!activeId && merged[0]) setActiveId(merged[0].id);
-        showToast(`Imported backup (${added} new poem${added === 1 ? '' : 's'})`);
-      } catch {
-        showToast('Invalid JSON backup file', 'error');
-      } finally {
-        e.target.value = '';
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  // Export current poem as .txt or .md
-  const handleExportSingle = (ext) => {
-    if (!activePoem) return;
-    const title = getDisplayTitle(activePoem);
-    const safeFileName = title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '') || 'poem';
-    const body =
-      ext === 'md'
-        ? `# ${title}\n\n${draftContent}\n`
-        : `${title}\n${'='.repeat(Math.min(title.length, 28))}\n\n${draftContent}\n`;
-    const blob = new Blob([body], {
-      type: ext === 'md' ? 'text/markdown' : 'text/plain',
-    });
+  function downloadFile(filename, content, mime = "text/plain;charset=utf-8") {
+    const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
+    const a = document.createElement("a");
     a.href = url;
-    a.download = `${safeFileName}.${ext}`;
-    document.body.appendChild(a);
+    a.download = filename;
     a.click();
-    document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    showToast(`Downloaded as .${ext}`);
-  };
+  }
 
-  // Copy current poem to clipboard
-  const handleCopy = async () => {
-    if (!activePoem) return;
-    const text = draftTitle.trim()
-      ? `${draftTitle.trim()}\n\n${draftContent}`
-      : draftContent;
+  function slugTitle(poem) {
+    return (poem.title || "untitled")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+  }
+
+  function exportJson() {
+    downloadFile(
+      `stanza-folio-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify(poems, null, 2),
+      "application/json"
+    );
+  }
+
+  function exportTxt(poem) {
+    const header = poem.title ? `${poem.title}\n\n` : "";
+    downloadFile(`${slugTitle(poem)}.txt`, `${header}${poem.body || ""}`);
+  }
+
+  function exportMd(poem) {
+    const header = poem.title ? `# ${poem.title}\n\n` : "";
+    const tags =
+      poem.tags && poem.tags.length
+        ? `\n\n---\n${poem.tags.map((t) => `#${t}`).join(" ")}`
+        : "";
+    downloadFile(
+      `${slugTitle(poem)}.md`,
+      `${header}${poem.body || ""}${tags}`,
+      "text/markdown;charset=utf-8"
+    );
+  }
+
+  async function copyPoem(poem) {
+    const text = poem.title ? `${poem.title}\n\n${poem.body || ""}` : poem.body || "";
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      showToast('Copied to clipboard');
-      setTimeout(() => setCopied(false), 1800);
+      setTimeout(() => setCopied(false), 1400);
     } catch {
-      showToast('Could not copy text', 'error');
+      // Clipboard blocked
     }
-  };
+  }
 
-  // Filter and sort poems (Drafts always float to the top, sorted by updatedAt desc)
-  const filteredPoems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return poems
-      .filter((p) => {
-        if (filterTab === 'draft' && p.status !== 'draft') return false;
-        if (filterTab === 'finished' && p.status !== 'finished') return false;
-        if (!q) return true;
-        const inTitle = (p.title || '').toLowerCase().includes(q);
-        const inContent = (p.content || '').toLowerCase().includes(q);
-        const inTags = (p.tags || []).some((t) => t.toLowerCase().includes(q));
-        return inTitle || inContent || inTags;
-      })
-      .sort((a, b) => {
-        if (a.status !== b.status) {
-          return a.status === 'draft' ? -1 : 1;
-        }
-        return new Date(b.updatedAt) - new Date(a.updatedAt);
-      });
-  }, [poems, filterTab, searchQuery]);
+  function handleImport(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const imported = JSON.parse(String(reader.result || "[]"));
+        if (!Array.isArray(imported)) return;
+        setPoems((prev) => {
+          const map = new Map(prev.map((p) => [p.id, p]));
+          for (const item of imported) {
+            if (item && item.id) {
+              map.set(item.id, {
+                id: item.id,
+                title: item.title || "",
+                body: item.body || "",
+                tags: Array.isArray(item.tags) ? item.tags : [],
+                status: item.status === "finished" ? "finished" : "draft",
+                createdAt: item.createdAt || Date.now(),
+                updatedAt: item.updatedAt || Date.now(),
+              });
+            }
+          }
+          return Array.from(map.values());
+        });
+      } catch {
+        // Invalid JSON
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }
 
-  const draftCount = useMemo(
-    () => poems.filter((p) => p.status === 'draft').length,
+  const tagsText = activePoem ? (activePoem.tags || []).join(", ") : "";
+  const counts = useMemo(
+    () => ({
+      all: poems.length,
+      draft: poems.filter((p) => p.status !== "finished").length,
+      finished: poems.filter((p) => p.status === "finished").length,
+    }),
     [poems]
   );
-  const finishedCount = useMemo(
-    () => poems.filter((p) => p.status === 'finished').length,
-    [poems]
-  );
-  const currentStats = useMemo(() => getPoemStats(draftContent), [draftContent]);
 
-  // Theme color tokens (warm paper vs subtle evening slate)
-  const theme = darkMode
+  const theme = dark
     ? {
-        bgApp: 'bg-[#141312] text-[#ece8e1]',
-        sidebar: 'bg-[#1a1917] border-[#2c2925]',
-        editor: 'bg-[#141312]',
-        card: 'bg-[#211f1c] border-[#2f2c27] hover:border-[#49433b]',
-        cardActive: 'bg-[#2a2620] border-[#c49a6c]/60 ring-1 ring-[#c49a6c]/20',
-        input: 'bg-[#211f1c] border-[#2f2c27] text-[#ece8e1] placeholder-[#7f7970]',
-        muted: 'text-[#9e968b]',
-        subtleBorder: 'border-[#2c2925]',
-        accentBtn: 'bg-[#c49a6c] hover:bg-[#d3ab7e] text-[#161412]',
-        chip: 'bg-[#2b2722] text-[#c9c0b3] hover:bg-[#38332c]',
-        draftBadge: 'bg-[#c49a6c]/15 text-[#dfba8f] border-[#c49a6c]/30',
-        doneBadge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-        modal: 'bg-[#201e1b] border-[#332f29] text-[#ece8e1]',
+        surface: "bg-[#11100F] text-[#E8E2D5]",
+        rail: "bg-[#151412] border-[#25221E]",
+        rule: "border-[#25221E]",
+        muted: "text-[#8A8277]",
+        active: "bg-[#1E1C19] border-l-[#C4A47C]",
+        hover: "hover:bg-[#191715]",
+        button: "border-[#2C2824] hover:border-[#4A433B] hover:bg-[#1A1816]",
       }
     : {
-        bgApp: 'bg-[#FAF7F2] text-[#292524]',
-        sidebar: 'bg-[#F4EFE6] border-[#E5DDD0]',
-        editor: 'bg-[#FAF7F2]',
-        card: 'bg-[#FAF7F2]/80 border-[#E5DDD0] hover:border-[#CBBCA6]',
-        cardActive: 'bg-white border-[#9A6F43]/50 shadow-sm ring-1 ring-[#9A6F43]/15',
-        input: 'bg-white border-[#E5DDD0] text-[#292524] placeholder-[#9C9284]',
-        muted: 'text-[#787066]',
-        subtleBorder: 'border-[#E5DDD0]',
-        accentBtn: 'bg-[#292524] hover:bg-[#44403C] text-[#FAF7F2]',
-        chip: 'bg-[#EAE3D5] text-[#575048] hover:bg-[#DFD6C5]',
-        draftBadge: 'bg-amber-100/80 text-amber-800 border-amber-200',
-        doneBadge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        modal: 'bg-white border-[#E5DDD0] text-[#292524]',
+        surface: "bg-[#F7F4EC] text-[#1C1915]",
+        rail: "bg-[#F1ECE2] border-[#E2DBD0]",
+        rule: "border-[#E2DBD0]",
+        muted: "text-[#71695E]",
+        active: "bg-[#E9E2D4] border-l-[#8C6A43]",
+        hover: "hover:bg-[#ECE6DA]",
+        button: "border-[#D7CFC2] hover:border-[#B6AB99] hover:bg-[#E8E1D3]",
       };
 
   return (
     <div
-      className={`min-h-screen h-screen flex flex-col md:flex-row overflow-hidden transition-colors duration-200 ${theme.bgApp}`}
-      style={{ fontFamily: "'Inter', system-ui, sans-serif" }}
+      className={`min-h-screen ${theme.surface} transition-colors duration-300 ease-out flex flex-col md:flex-row selection:bg-[#A67C52]/25`}
     >
-      {/* Hidden file input for JSON import */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="application/json,.json"
-        onChange={handleImportJson}
-        className="hidden"
-      />
-
-      {/* Sidebar / Poem List */}
+      {/* Index Rail */}
       <aside
         className={`${
-          mobileShowEditor ? 'hidden md:flex' : 'flex'
-        } w-full md:w-80 lg:w-96 flex-col border-r shrink-0 h-full ${theme.sidebar}`}
+          mobileView === "editor" ? "hidden md:flex" : "flex"
+        } w-full md:w-80 lg:w-[23rem] shrink-0 flex-col border-r ${theme.rail} transition-colors duration-300 ease-out`}
       >
-        {/* Brand Header */}
-        <div className={`px-5 pt-5 pb-4 border-b ${theme.subtleBorder}`}>
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2.5">
-              <div
-                className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                  darkMode ? 'bg-[#c49a6c]/20 text-[#dfba8f]' : 'bg-[#292524] text-[#FAF7F2]'
-                }`}
-              >
-                <Feather className="w-4 h-4" />
-              </div>
-              <div>
-                <h1
-                  className="text-xl font-semibold leading-none tracking-tight"
-                  style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-                >
-                  Stanza
-                </h1>
-                <p className={`text-[11px] mt-0.5 ${theme.muted}`}>
-                  Local-only poetry pad
-                </p>
-              </div>
+        <div className={`px-6 pt-7 pb-5 border-b ${theme.rule}`}>
+          <div className="flex items-baseline justify-between">
+            <div>
+              <h1 className="font-serif text-[1.65rem] tracking-[-0.02em] leading-none">
+                Stanza
+              </h1>
+              <p className={`text-[11px] tracking-[0.14em] uppercase mt-2 ${theme.muted}`}>
+                Write your heart out.
+              </p>
             </div>
-
-            <button
-              onClick={() => setDarkMode((d) => !d)}
-              aria-label="Toggle theme"
-              className={`p-2 rounded-lg transition-colors ${theme.chip}`}
-              title={darkMode ? 'Switch to light paper' : 'Switch to dark mode'}
-            >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setDark((d) => !d)}
+                title={dark ? "Switch to light sheet" : "Switch to dark sheet"}
+                className={`p-2 rounded-sm ${theme.muted} ${theme.hover} transition-colors duration-200`}
+              >
+                {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+              <button
+                onClick={() => createPoem("")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border rounded-sm ${theme.button} transition-all duration-200`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                New
+              </button>
+            </div>
           </div>
 
-          <button
-            onClick={handleNewPoem}
-            className={`w-full py-2.5 px-4 rounded-xl text-sm font-medium flex items-center justify-center gap-2 transition-all active:scale-[0.99] shadow-sm ${theme.accentBtn}`}
-          >
-            <Plus className="w-4 h-4" />
-            New Poem
-          </button>
-
-          {/* Search */}
-          <div className="relative mt-3">
+          <div className="mt-5 relative">
             <Search
               className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${theme.muted}`}
             />
             <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search titles, lines, or tags..."
-              className={`w-full pl-9 pr-8 py-2 text-xs rounded-lg border focus:outline-none focus:ring-2 focus:ring-amber-500/30 transition ${theme.input}`}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search titles, lines, tags"
+              className={`w-full pl-8 pr-3 py-1.5 text-xs bg-transparent border ${theme.rule} rounded-sm focus:outline-none focus:border-current/40 transition-colors duration-200`}
             />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className={`absolute right-2.5 top-1/2 -translate-y-1/2 ${theme.muted} hover:opacity-80`}
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
           </div>
 
-          {/* Filter Tabs */}
-          <div className="flex items-center gap-1 mt-3">
+          <div className="mt-4 flex items-center gap-5 text-xs">
             {[
-              { id: 'all', label: `All (${poems.length})` },
-              { id: 'draft', label: `Drafts (${draftCount})` },
-              { id: 'finished', label: `Finished (${finishedCount})` },
-            ].map((tab) => {
-              const active = filterTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setFilterTab(tab.id)}
-                  className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-medium transition-colors ${
-                    active
-                      ? darkMode
-                        ? 'bg-[#c49a6c]/20 text-[#dfba8f]'
-                        : 'bg-[#292524] text-[#FAF7F2]'
-                      : `${theme.muted} hover:bg-black/5`
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
+              ["all", `All ${counts.all}`],
+              ["draft", `Drafts ${counts.draft}`],
+              ["finished", `Kept ${counts.finished}`],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setFilter(key)}
+                className={`pb-1.5 border-b transition-all duration-200 ${
+                  filter === key
+                    ? "border-current opacity-100"
+                    : `border-transparent ${theme.muted} hover:opacity-80`
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Poem List */}
-        <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
+        <div className="flex-1 overflow-y-auto">
           {filteredPoems.length === 0 ? (
-            <div className="text-center py-12 px-4">
-              <Sparkles className={`w-6 h-6 mx-auto mb-2 opacity-40 ${theme.muted}`} />
-              <p className={`text-xs ${theme.muted}`}>
-                {searchQuery
-                  ? 'No poems match your search.'
-                  : 'No poems here yet. Tap "+ New Poem" to jot down 2 lines.'}
-              </p>
+            <div className={`px-6 py-16 text-center ${theme.muted}`}>
+              <Feather className="w-4 h-4 mx-auto mb-3 opacity-45" />
+              <p className="font-serif italic text-sm">No entries yet.</p>
+              <button
+                onClick={() => createPoem("")}
+                className="mt-4 text-xs underline underline-offset-4 opacity-80 hover:opacity-100 transition-opacity"
+              >
+                Start a draft
+              </button>
             </div>
           ) : (
             filteredPoems.map((poem) => {
-              const isSelected = poem.id === activeId;
-              const stats = getPoemStats(poem.content);
-              const previewLines = (poem.content || '')
-                .split('\n')
-                .filter((l) => l.trim().length > 0)
-                .slice(0, 2)
-                .join(' / ');
-
+              const isActive = poem.id === activeId;
+              const firstLine = (poem.body || "").split(/\r?\n/).find((l) => l.trim());
               return (
                 <button
                   key={poem.id}
-                  onClick={() => handleSelectPoem(poem.id)}
-                  className={`w-full text-left p-3.5 rounded-xl border transition-all ${
-                    isSelected ? theme.cardActive : theme.card
+                  onClick={() => openPoem(poem.id)}
+                  className={`w-full text-left px-6 py-4 border-b border-l-2 ${theme.rule} transition-all duration-200 ${
+                    isActive
+                      ? theme.active
+                      : `border-l-transparent ${theme.hover}`
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2 mb-1">
-                    <h3
-                      className="text-sm font-medium truncate"
-                      style={{ fontFamily: "'Lora', Georgia, serif" }}
-                    >
-                      {getDisplayTitle(poem)}
-                    </h3>
-                    <span
-                      className={`shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-full border ${
-                        poem.status === 'draft' ? theme.draftBadge : theme.doneBadge
-                      }`}
-                    >
-                      {poem.status === 'draft' ? 'Draft' : 'Finished'}
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="font-serif italic text-[15px] truncate">
+                      {poem.title || firstLine || "Untitled"}
+                    </span>
+                    <span className={`text-[11px] shrink-0 tabular-nums ${theme.muted}`}>
+                      {formatTime(poem.updatedAt)}
                     </span>
                   </div>
-
-                  <p
-                    className={`text-xs line-clamp-2 leading-relaxed mb-2 ${theme.muted}`}
-                    style={{ fontFamily: "'Lora', Georgia, serif" }}
-                  >
-                    {previewLines || 'Empty page — waiting for your first line…'}
-                  </p>
-
-                  <div className={`flex items-center justify-between text-[10px] ${theme.muted}`}>
-                    <div className="flex items-center gap-2">
-                      <span>
-                        {stats.lines} {stats.lines === 1 ? 'line' : 'lines'}
-                      </span>
-                      {poem.tags?.length > 0 && (
-                        <span className="truncate max-w-[110px] opacity-80">
-                          #{poem.tags[0]}
-                        </span>
-                      )}
-                    </div>
-                    <span className="flex items-center gap-1">
-                      <Clock className="w-2.5 h-2.5" />
-                      {formatRelativeTime(poem.updatedAt)}
-                    </span>
+                  {firstLine && (
+                    <p className={`text-xs truncate mt-1 ${theme.muted}`}>{firstLine}</p>
+                  )}
+                  <div className={`mt-2 flex items-center gap-2 text-[11px] ${theme.muted}`}>
+                    <span>{poem.status === "finished" ? "Kept" : "Draft"}</span>
+                    <span>/</span>
+                    <span className="tabular-nums">{countLines(poem.body)} lines</span>
+                    {poem.tags?.length > 0 && (
+                      <>
+                        <span>/</span>
+                        <span className="truncate">{poem.tags.join(", ")}</span>
+                      </>
+                    )}
                   </div>
                 </button>
               );
@@ -680,254 +390,183 @@ export default function App() {
           )}
         </div>
 
-        {/* Backup & Portability Footer */}
-        <div className={`px-4 py-3 border-t flex items-center gap-2 ${theme.subtleBorder}`}>
+        <div
+          className={`px-6 py-3 border-t ${theme.rule} flex items-center justify-between text-xs ${theme.muted}`}
+        >
           <button
-            onClick={handleExportAllJson}
-            className={`flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors ${theme.chip}`}
-            title="Download all poems as a JSON backup file"
+            onClick={exportJson}
+            className="inline-flex items-center gap-1.5 hover:opacity-80 transition-opacity"
           >
             <Download className="w-3.5 h-3.5" />
             Export .json
           </button>
           <button
-            onClick={() => fileInputRef.current?.click()}
-            className={`flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors ${theme.chip}`}
-            title="Restore or merge poems from a JSON backup"
+            onClick={() => importRef.current?.click()}
+            className="inline-flex items-center gap-1.5 hover:opacity-80 transition-opacity"
           >
             <Upload className="w-3.5 h-3.5" />
-            Import .json
+            Import
           </button>
+          <input
+            ref={importRef}
+            type="file"
+            accept="application/json"
+            onChange={handleImport}
+            className="hidden"
+          />
         </div>
       </aside>
 
-      {/* Main Editor Workspace */}
+      {/* Writing Sheet */}
       <main
         className={`${
-          mobileShowEditor ? 'flex' : 'hidden md:flex'
-        } flex-1 flex-col h-full min-w-0 ${theme.editor}`}
+          mobileView === "list" ? "hidden md:flex" : "flex"
+        } flex-1 flex-col min-w-0`}
       >
         {activePoem ? (
           <>
-            {/* Editor Header */}
             <header
-              className={`px-4 sm:px-8 py-3 border-b flex flex-wrap items-center justify-between gap-2 ${theme.subtleBorder}`}
+              className={`px-6 md:px-12 py-3.5 border-b ${theme.rule} flex items-center justify-between gap-4 transition-colors duration-300`}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-3">
                 <button
-                  onClick={() => setMobileShowEditor(false)}
-                  className={`md:hidden p-2 -ml-1 rounded-lg ${theme.chip}`}
-                  aria-label="Back to poems"
+                  onClick={() => setMobileView("list")}
+                  className={`md:hidden p-1.5 ${theme.muted} hover:opacity-80 transition-opacity`}
+                  aria-label="Back to index"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-
                 <button
-                  onClick={handleToggleStatus}
-                  className={`px-2.5 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5 transition-all hover:opacity-85 ${
-                    activePoem.status === 'draft'
-                      ? theme.draftBadge
-                      : theme.doneBadge
-                  }`}
-                  title="Toggle between Draft and Finished"
+                  onClick={() =>
+                    updatePoem({
+                      status: activePoem.status === "finished" ? "draft" : "finished",
+                    })
+                  }
+                  className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 border rounded-sm ${theme.button} transition-all duration-200`}
                 >
-                  {activePoem.status === 'finished' && (
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                  )}
-                  {activePoem.status === 'draft' ? 'Draft' : 'Finished'}
+                  {activePoem.status === "finished" && <Check className="w-3 h-3" />}
+                  {activePoem.status === "finished" ? "Kept" : "Draft"}
                 </button>
-
-                <span className={`text-[11px] hidden sm:inline ${theme.muted}`}>
-                  {saveState === 'saving' ? 'Saving…' : 'Saved locally'}
+                <span
+                  className={`text-xs transition-opacity duration-300 ${theme.muted} ${
+                    savedToast ? "opacity-100" : "opacity-60"
+                  }`}
+                >
+                  {savedToast ? "Saved" : "Local"}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className={`flex items-center gap-1 text-xs ${theme.muted}`}>
                 <button
-                  onClick={handleCopy}
-                  className={`p-2 rounded-lg text-xs font-medium flex items-center gap-1 transition-colors ${theme.chip}`}
-                  title="Copy poem to clipboard"
+                  onClick={() => copyPoem(activePoem)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm ${theme.hover} transition-colors duration-200`}
+                  title="Copy"
                 >
-                  {copied ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-500" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  <span className="hidden sm:inline">
-                    {copied ? 'Copied' : 'Copy'}
-                  </span>
+                  <Copy className="w-3.5 h-3.5" />
+                  {copied ? "Copied" : "Copy"}
                 </button>
                 <button
-                  onClick={() => handleExportSingle('txt')}
-                  className={`p-2 rounded-lg text-xs font-medium flex items-center gap-1 transition-colors ${theme.chip}`}
-                  title="Download as .txt"
+                  onClick={() => exportTxt(activePoem)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm ${theme.hover} transition-colors duration-200`}
+                  title="Export plain text"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">.txt</span>
+                  .txt
                 </button>
                 <button
-                  onClick={() => handleExportSingle('md')}
-                  className={`p-2 rounded-lg text-xs font-medium flex items-center gap-1 transition-colors ${theme.chip}`}
-                  title="Download as Markdown (.md)"
+                  onClick={() => exportMd(activePoem)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm ${theme.hover} transition-colors duration-200`}
+                  title="Export Markdown"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">.md</span>
+                  .md
                 </button>
                 <button
-                  onClick={() => setDeleteTarget(activePoem)}
-                  className={`p-2 rounded-lg text-xs transition-colors hover:bg-red-500/15 hover:text-red-500 ${theme.muted}`}
-                  title="Delete poem"
+                  onClick={() => deletePoem(activePoem.id)}
+                  className={`p-1.5 rounded-sm ${theme.hover} transition-colors duration-200`}
+                  title="Delete"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
             </header>
 
-            {/* Writing Area */}
-            <div className="flex-1 overflow-y-auto px-6 sm:px-12 lg:px-20 py-8">
-              <div className="max-w-2xl mx-auto flex flex-col h-full">
-                {/* Editable Title */}
+            <div className="flex-1 overflow-y-auto px-6 md:px-16 py-12">
+              <div
+                key={activePoem.id}
+                className="max-w-[38rem] mx-auto transition-opacity duration-300"
+              >
                 <input
-                  type="text"
-                  value={draftTitle}
-                  onChange={handleTitleChange}
-                  placeholder="Untitled Draft"
-                  className={`w-full bg-transparent text-2xl sm:text-3xl font-semibold focus:outline-none mb-3 placeholder:opacity-35`}
-                  style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+                  value={activePoem.title}
+                  onChange={(e) => updatePoem({ title: e.target.value })}
+                  placeholder="Untitled"
+                  className="w-full bg-transparent font-serif italic text-[2rem] tracking-[-0.015em] focus:outline-none placeholder:opacity-30"
                 />
 
-                {/* Tags Input */}
-                <div className="flex items-center gap-2 mb-6">
-                  <Tag className={`w-3.5 h-3.5 shrink-0 ${theme.muted}`} />
+                <div className={`mt-3.5 flex items-center gap-2 text-xs ${theme.muted}`}>
+                  <Tag className="w-3.5 h-3.5 shrink-0 opacity-75" />
                   <input
-                    type="text"
-                    value={draftTagsInput}
-                    onChange={handleTagsChange}
-                    placeholder="Add tags (comma separated, e.g. night, rain)"
-                    className={`w-full bg-transparent text-xs focus:outline-none placeholder:opacity-50 ${theme.muted}`}
+                    value={tagsText}
+                    onChange={(e) =>
+                      updatePoem({
+                        tags: e.target.value
+                          .split(",")
+                          .map((t) => t.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                    placeholder="Add tags"
+                    className="w-full bg-transparent focus:outline-none placeholder:opacity-50"
                   />
+                  {activePoem.tags?.length > 0 && (
+                    <button
+                      onClick={() => updatePoem({ tags: [] })}
+                      title="Clear tags"
+                      className="hover:opacity-80 transition-opacity"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
-                {/* Poem Textarea */}
+                <div className={`mt-6 border-t ${theme.rule}`} />
+
                 <textarea
-                  ref={textareaRef}
-                  value={draftContent}
-                  onChange={handleContentChange}
-                  placeholder={
-                    'Write your first two lines…\n\nCome back anytime to continue right where you left off.'
-                  }
-                  className="flex-1 w-full bg-transparent resize-none focus:outline-none text-lg sm:text-[19px] leading-[1.9] tracking-[0.01em] placeholder:opacity-35 min-h-[320px]"
-                  style={{ fontFamily: "'Lora', Georgia, serif" }}
-                  spellCheck="true"
+                  ref={bodyRef}
+                  value={activePoem.body}
+                  onChange={(e) => updatePoem({ body: e.target.value })}
+                  placeholder="Begin..."
+                  rows={20}
+                  className="mt-7 w-full bg-transparent font-serif text-[1.125rem] leading-[2.05] tracking-[0.005em] resize-none focus:outline-none placeholder:opacity-25"
                 />
               </div>
             </div>
 
-            {/* Editor Footer Stats */}
             <footer
-              className={`px-6 sm:px-12 lg:px-20 py-3 border-t flex items-center justify-between text-[11px] ${theme.subtleBorder} ${theme.muted}`}
+              className={`px-6 md:px-12 py-3 border-t ${theme.rule} flex items-center justify-between text-xs tabular-nums ${theme.muted}`}
             >
-              <div className="flex items-center gap-4">
-                <span>
-                  <strong className="font-medium opacity-90">
-                    {currentStats.lines}
-                  </strong>{' '}
-                  {currentStats.lines === 1 ? 'line' : 'lines'}
-                </span>
-                <span>
-                  <strong className="font-medium opacity-90">
-                    {currentStats.words}
-                  </strong>{' '}
-                  {currentStats.words === 1 ? 'word' : 'words'}
-                </span>
+              <div className="flex gap-5">
+                <span>{countLines(activePoem.body)} lines</span>
+                <span>{countWords(activePoem.body)} words</span>
               </div>
-              <div className="flex items-center gap-3">
-                <span className="sm:hidden">
-                  {saveState === 'saving' ? 'Saving…' : 'Saved'}
-                </span>
-                <span className="hidden sm:inline opacity-80">
-                  Stored locally in your browser
-                </span>
-              </div>
+              <span>Browser storage</span>
             </footer>
           </>
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <div
-              className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-4 ${
-                darkMode ? 'bg-[#211f1c] text-[#dfba8f]' : 'bg-[#EAE3D5] text-[#292524]'
-              }`}
-            >
-              <Feather className="w-5 h-5" />
-            </div>
-            <h2
-              className="text-xl font-medium mb-1.5"
-              style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-            >
-              A quiet page awaits
-            </h2>
-            <p className={`text-sm max-w-xs mb-5 ${theme.muted}`}>
-              Select a draft from the sidebar or start a fresh two-line idea.
-            </p>
+          <div
+            className={`flex-1 flex flex-col items-center justify-center px-6 text-center ${theme.muted}`}
+          >
+            <Feather className="w-5 h-5 mb-3 opacity-45" />
+            <p className="font-serif italic text-lg">Select a draft or open a new sheet.</p>
             <button
-              onClick={handleNewPoem}
-              className={`py-2.5 px-5 rounded-xl text-sm font-medium flex items-center gap-2 transition ${theme.accentBtn}`}
+              onClick={() => createPoem("")}
+              className={`mt-5 px-4 py-2 text-xs border rounded-sm ${theme.button} transition-all duration-200`}
             >
-              <Plus className="w-4 h-4" />
-              New Poem
+              New draft
             </button>
           </div>
         )}
       </main>
-
-      {/* Delete Confirmation Modal */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div
-            className={`w-full max-w-sm rounded-2xl border p-6 shadow-xl ${theme.modal}`}
-          >
-            <h3
-              className="text-lg font-semibold mb-1.5"
-              style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-            >
-              Delete this poem?
-            </h3>
-            <p className={`text-xs leading-relaxed mb-5 ${theme.muted}`}>
-              “{getDisplayTitle(deleteTarget)}” will be permanently removed from
-              this browser’s local storage.
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                onClick={() => setDeleteTarget(null)}
-                className={`px-4 py-2 rounded-lg text-xs font-medium transition ${theme.chip}`}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={confirmDeletePoem}
-                className="px-4 py-2 rounded-lg text-xs font-medium bg-red-600 hover:bg-red-700 text-white transition"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Toast Notification */}
-      {toast && (
-        <div
-          className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-medium shadow-lg border flex items-center gap-2 transition-all ${
-            toast.type === 'error'
-              ? 'bg-red-600 text-white border-red-500'
-              : darkMode
-              ? 'bg-[#2b2722] text-[#ece8e1] border-[#3d3730]'
-              : 'bg-[#292524] text-[#FAF7F2] border-[#44403C]'
-          }`}
-        >
-          <span>{toast.message}</span>
-        </div>
-      )}
     </div>
   );
 }
