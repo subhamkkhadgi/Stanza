@@ -248,41 +248,41 @@ export default function App() {
   const theme = dark
     ? {
         surface: "bg-[#11100F] text-[#E8E2D5]",
-        rail: "bg-[#151412] border-[#25221E]",
+        rail: "bg-[#141311] border-[#25221E]",
         rule: "border-[#25221E]",
         muted: "text-[#8A8277]",
-        active: "bg-[#1E1C19] border-l-[#C4A47C]",
+        active: "bg-[#1D1B18] border-l-[#C4A47C]",
         hover: "hover:bg-[#191715]",
-        button: "border-[#2C2824] hover:border-[#4A433B] hover:bg-[#1A1816]",
+        button: "border-[#2D2925] hover:border-[#4A433B] hover:bg-[#1B1917]",
       }
     : {
         surface: "bg-[#F7F4EC] text-[#1C1915]",
-        rail: "bg-[#F1ECE2] border-[#E2DBD0]",
+        rail: "bg-[#F2EDE3] border-[#E2DBD0]",
         rule: "border-[#E2DBD0]",
         muted: "text-[#71695E]",
         active: "bg-[#E9E2D4] border-l-[#8C6A43]",
-        hover: "hover:bg-[#ECE6DA]",
+        hover: "hover:bg-[#EAE3D5]",
         button: "border-[#D7CFC2] hover:border-[#B6AB99] hover:bg-[#E8E1D3]",
       };
 
   return (
     <div
-      className={`min-h-screen ${theme.surface} transition-colors duration-300 ease-out flex flex-col md:flex-row selection:bg-[#A67C52]/25`}
+      className={`min-h-dvh ${theme.surface} transition-colors duration-300 ease-out flex flex-col md:flex-row selection:bg-[#A67C52]/25`}
     >
       {/* Index Rail */}
       <aside
         className={`${
           mobileView === "editor" ? "hidden md:flex" : "flex"
-        } w-full md:w-80 lg:w-[23rem] shrink-0 flex-col border-r ${theme.rail} transition-colors duration-300 ease-out`}
+        } flex-1 md:flex-none w-full md:w-80 lg:w-[23rem] shrink-0 flex-col md:border-r ${theme.rail} transition-colors duration-300 ease-out`}
       >
-        <div className={`px-6 pt-7 pb-5 border-b ${theme.rule}`}>
-          <div className="flex items-baseline justify-between">
+        <div className={`px-6 pt-8 pb-5 border-b ${theme.rule}`}>
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <h1 className="font-serif text-[1.65rem] tracking-[-0.02em] leading-none">
+              <h1 className="font-serif text-[1.85rem] tracking-[-0.02em] leading-none">
                 Stanza
               </h1>
-              <p className={`text-[11px] tracking-[0.14em] uppercase mt-2 ${theme.muted}`}>
-                Write your heart out.
+              <p className={`font-serif italic text-xs mt-2 ${theme.muted}`}>
+                notebook &amp; fragments
               </p>
             </div>
             <div className="flex items-center gap-1.5">
@@ -311,7 +311,7 @@ export default function App() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search titles, lines, tags"
-              className={`w-full pl-8 pr-3 py-1.5 text-xs bg-transparent border ${theme.rule} rounded-sm focus:outline-none focus:border-current/40 transition-colors duration-200`}
+              className={`w-full pl-8 pr-3 py-2 text-xs bg-transparent border ${theme.rule} rounded-sm focus:outline-none focus:border-current/40 transition-colors duration-200`}
             />
           </div>
 
@@ -336,16 +336,18 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto flex flex-col">
           {filteredPoems.length === 0 ? (
-            <div className={`px-6 py-16 text-center ${theme.muted}`}>
-              <Feather className="w-4 h-4 mx-auto mb-3 opacity-45" />
-              <p className="font-serif italic text-sm">No entries yet.</p>
+            <div
+              className={`flex-1 flex flex-col items-center justify-center px-6 py-16 text-center ${theme.muted}`}
+            >
+              <Feather className="w-4 h-4 mb-3 opacity-45" />
+              <p className="font-serif italic text-base">An empty leaf.</p>
               <button
                 onClick={() => createPoem("")}
-                className="mt-4 text-xs underline underline-offset-4 opacity-80 hover:opacity-100 transition-opacity"
+                className={`mt-5 px-4 py-2 text-xs border rounded-sm ${theme.button} transition-all duration-200`}
               >
-                Start a draft
+                Begin a draft
               </button>
             </div>
           ) : (
@@ -391,7 +393,7 @@ export default function App() {
         </div>
 
         <div
-          className={`px-6 py-3 border-t ${theme.rule} flex items-center justify-between text-xs ${theme.muted}`}
+          className={`px-6 py-4 pb-6 md:pb-4 border-t ${theme.rule} flex items-center justify-between text-xs ${theme.muted}`}
         >
           <button
             onClick={exportJson}
