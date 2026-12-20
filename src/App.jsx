@@ -21,6 +21,7 @@ import {
   Ruler,
   Camera,
   RotateCcw,
+  MoreHorizontal,
 } from "lucide-react";
 
 const STORAGE_KEY = "poetry_drafts_v1";
@@ -100,7 +101,9 @@ function normalizePoem(item) {
     notes: item.notes || "",
     tags: Array.isArray(item.tags) ? item.tags : [],
     status: item.status === "finished" ? "finished" : "draft",
-    snapshots: Array.isArray(item.snapshots) ? item.snapshots.slice(0, MAX_SNAPSHOTS) : [],
+    snapshots: Array.isArray(item.snapshots)
+      ? item.snapshots.slice(0, MAX_SNAPSHOTS)
+      : [],
     createdAt: item.createdAt || Date.now(),
     updatedAt: item.updatedAt || Date.now(),
   };
@@ -134,6 +137,7 @@ export default function App() {
   const [centerActiveLine, setCenterActiveLine] = useState(true);
   const [isTyping, setIsTyping] = useState(false);
   const [drawer, setDrawer] = useState(null); // null | "notes" | "history"
+  const [moreOpen, setMoreOpen] = useState(false);
   const [caretPos, setCaretPos] = useState(0);
   const [selectedSnapId, setSelectedSnapId] = useState(null);
 
@@ -193,8 +197,11 @@ export default function App() {
     const textarea = bodyRef.current;
     if (!scroller || !textarea) return;
     const { lineNumber } = getLineAtCaret(textarea.value, textarea.selectionStart);
-    const lineHeightPx = 37; // ~1.125rem * 2.05
-    const targetTop = Math.max(0, textarea.offsetTop + lineNumber * lineHeightPx - scroller.clientHeight * 0.42);
+    const lineHeightPx = 37;
+    const targetTop = Math.max(
+      0,
+      textarea.offsetTop + lineNumber * lineHeightPx - scroller.clientHeight * 0.42
+    );
     scroller.scrollTo({ top: targetTop, behavior: "smooth" });
   }
 
@@ -225,12 +232,16 @@ export default function App() {
     setPoems((prev) => [poem, ...prev]);
     setActiveId(poem.id);
     setMobileView("editor");
+    setDrawer(null);
+    setMoreOpen(false);
     focusBodyAtEnd();
   }
 
   function openPoem(id) {
     setActiveId(id);
     setMobileView("editor");
+    setDrawer(null);
+    setMoreOpen(false);
     focusBodyAtEnd();
   }
 
@@ -257,7 +268,10 @@ export default function App() {
       reason,
       createdAt: Date.now(),
     };
-    const nextSnapshots = [snap, ...(activePoem.snapshots || [])].slice(0, MAX_SNAPSHOTS);
+    const nextSnapshots = [snap, ...(activePoem.snapshots || [])].slice(
+      0,
+      MAX_SNAPSHOTS
+    );
     lastSnapBodyRef.current = body;
     setSelectedSnapId(snap.id);
     updatePoem({ snapshots: nextSnapshots }, activePoem.id);
@@ -265,7 +279,6 @@ export default function App() {
 
   function restoreSnapshot(snap) {
     if (!activePoem || !snap) return;
-    // Preserve current state as a checkpoint before restoring
     const currentAsSnap =
       (activePoem.body || "").trim() && activePoem.body !== snap.body
         ? [
@@ -292,6 +305,7 @@ export default function App() {
     );
     lastSnapBodyRef.current = snap.body;
     setDrawer(null);
+    setMoreOpen(false);
     focusBodyAtEnd();
   }
 
@@ -318,6 +332,8 @@ export default function App() {
     setPoems((prev) => prev.filter((p) => p.id !== id));
     if (activeId === id) {
       setActiveId(null);
+      setDrawer(null);
+      setMoreOpen(false);
       setMobileView("list");
     }
   }
@@ -366,7 +382,9 @@ export default function App() {
   }
 
   async function copyPoem(poem) {
-    const text = poem.title ? `${poem.title}\n\n${poem.body || ""}` : poem.body || "";
+    const text = poem.title
+      ? `${poem.title}\n\n${poem.body || ""}`
+      : poem.body || "";
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -470,9 +488,9 @@ export default function App() {
           dimChrome ? "md:opacity-25 hover:opacity-100" : "opacity-100"
         }`}
       >
-        <div className={`px-6 pt-8 pb-5 border-b ${theme.rule}`}>
+        <div className={`px-5 sm:px-6 pt-7 pb-5 border-b ${theme.rule}`}>
           <div className="flex items-start justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <h1 className="font-serif text-[1.85rem] tracking-[-0.02em] leading-none">
                 Stanza
               </h1>
@@ -480,7 +498,7 @@ export default function App() {
                 notebook &amp; fragments
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => setDark((d) => !d)}
                 title={dark ? "Switch to light sheet" : "Switch to dark sheet"}
@@ -519,7 +537,7 @@ export default function App() {
               <button
                 key={key}
                 onClick={() => setFilter(key)}
-                className={`pb-1.5 border-b transition-all duration-200 ${
+                className={`pb-1.5 border-b shrink-0 transition-all duration-200 ${
                   filter === key
                     ? "border-current opacity-100"
                     : `border-transparent ${theme.muted} hover:opacity-80`
@@ -548,36 +566,46 @@ export default function App() {
           ) : (
             filteredPoems.map((poem) => {
               const isActive = poem.id === activeId;
-              const firstLine = (poem.body || "").split(/\r?\n/).find((l) => l.trim());
+              const firstLine = (poem.body || "")
+                .split(/\r?\n/)
+                .find((l) => l.trim());
               return (
                 <button
                   key={poem.id}
                   onClick={() => openPoem(poem.id)}
-                  className={`w-full text-left px-6 py-4 border-b border-l-2 ${theme.rule} transition-all duration-200 ${
-                    isActive
-                      ? theme.active
-                      : `border-l-transparent ${theme.hover}`
+                  className={`w-full text-left px-5 sm:px-6 py-4 border-b border-l-2 ${theme.rule} transition-all duration-200 ${
+                    isActive ? theme.active : `border-l-transparent ${theme.hover}`
                   }`}
                 >
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="font-serif italic text-[15px] truncate">
                       {poem.title || firstLine || "Untitled"}
                     </span>
-                    <span className={`text-[11px] shrink-0 tabular-nums ${theme.muted}`}>
+                    <span
+                      className={`text-[11px] shrink-0 tabular-nums ${theme.muted}`}
+                    >
                       {formatTime(poem.updatedAt)}
                     </span>
                   </div>
                   {firstLine && (
-                    <p className={`text-xs truncate mt-1 ${theme.muted}`}>{firstLine}</p>
+                    <p className={`text-xs truncate mt-1 ${theme.muted}`}>
+                      {firstLine}
+                    </p>
                   )}
-                  <div className={`mt-2 flex items-center gap-2 text-[11px] ${theme.muted}`}>
+                  <div
+                    className={`mt-2 flex items-center gap-2 text-[11px] ${theme.muted}`}
+                  >
                     <span>{poem.status === "finished" ? "Kept" : "Draft"}</span>
                     <span>/</span>
-                    <span className="tabular-nums">{countLines(poem.body)} lines</span>
+                    <span className="tabular-nums">
+                      {countLines(poem.body)} lines
+                    </span>
                     {poem.snapshots?.length > 0 && (
                       <>
                         <span>/</span>
-                        <span className="tabular-nums">{poem.snapshots.length} snaps</span>
+                        <span className="tabular-nums">
+                          {poem.snapshots.length} snaps
+                        </span>
                       </>
                     )}
                   </div>
@@ -588,7 +616,7 @@ export default function App() {
         </div>
 
         <div
-          className={`px-6 py-4 pb-6 md:pb-4 border-t ${theme.rule} flex items-center justify-between text-xs ${theme.muted}`}
+          className={`px-5 sm:px-6 py-4 pb-6 md:pb-4 border-t ${theme.rule} flex items-center justify-between text-xs ${theme.muted}`}
         >
           <button
             onClick={exportJson}
@@ -623,13 +651,17 @@ export default function App() {
         {activePoem ? (
           <>
             <header
-              className={`px-4 md:px-8 py-3 border-b ${theme.rule} flex flex-wrap items-center justify-between gap-2 transition-all duration-500 ${
+              className={`relative px-4 sm:px-6 lg:px-8 py-3 border-b ${theme.rule} flex items-center justify-between gap-2 transition-all duration-500 ${
                 dimChrome ? "opacity-25 hover:opacity-100" : "opacity-100"
               }`}
             >
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
-                  onClick={() => setMobileView("list")}
+                  onClick={() => {
+                    setDrawer(null);
+                    setMoreOpen(false);
+                    setMobileView("list");
+                  }}
                   className={`md:hidden p-1.5 ${theme.muted} hover:opacity-80 transition-opacity`}
                   aria-label="Back to index"
                 >
@@ -638,16 +670,19 @@ export default function App() {
                 <button
                   onClick={() =>
                     updatePoem({
-                      status: activePoem.status === "finished" ? "draft" : "finished",
+                      status:
+                        activePoem.status === "finished" ? "draft" : "finished",
                     })
                   }
                   className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 border rounded-sm ${theme.button} transition-all duration-200`}
                 >
-                  {activePoem.status === "finished" && <Check className="w-3 h-3" />}
+                  {activePoem.status === "finished" && (
+                    <Check className="w-3 h-3" />
+                  )}
                   {activePoem.status === "finished" ? "Kept" : "Draft"}
                 </button>
                 <span
-                  className={`text-xs transition-opacity duration-300 ${theme.muted} ${
+                  className={`hidden sm:inline text-xs transition-opacity duration-300 ${theme.muted} ${
                     savedToast ? "opacity-100" : "opacity-60"
                   }`}
                 >
@@ -655,58 +690,71 @@ export default function App() {
                 </span>
               </div>
 
-              <div className={`flex flex-wrap items-center gap-1 text-xs ${theme.muted}`}>
-                {/* Craft helpers */}
-                <button
-                  onClick={() => setShowLineNumbers((v) => !v)}
-                  className={`p-1.5 rounded-sm border transition-colors ${
-                    showLineNumbers ? theme.activeBtn : `border-transparent ${theme.hover}`
-                  }`}
-                  title="Toggle line numbers"
-                >
-                  <ListOrdered className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => setShowMeasureGuide((v) => !v)}
-                  className={`p-1.5 rounded-sm border transition-colors ${
-                    showMeasureGuide ? theme.activeBtn : `border-transparent ${theme.hover}`
-                  }`}
-                  title="Toggle ~62-char line-length guide"
-                >
-                  <Ruler className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => setFocusMode((v) => !v)}
-                  className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-sm border transition-colors ${
-                    focusMode ? theme.activeBtn : `border-transparent ${theme.hover}`
-                  }`}
-                  title="Typewriter / focus mode"
-                >
-                  <Focus className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Focus</span>
-                </button>
+              <div className={`flex items-center gap-1 text-xs shrink-0 ${theme.muted}`}>
+                {/* Desktop-only craft helpers */}
+                <div className="hidden md:flex items-center gap-1">
+                  <button
+                    onClick={() => setShowLineNumbers((v) => !v)}
+                    className={`p-1.5 rounded-sm border transition-colors ${
+                      showLineNumbers
+                        ? theme.activeBtn
+                        : `border-transparent ${theme.hover}`
+                    }`}
+                    title="Toggle line numbers"
+                  >
+                    <ListOrdered className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setShowMeasureGuide((v) => !v)}
+                    className={`p-1.5 rounded-sm border transition-colors ${
+                      showMeasureGuide
+                        ? theme.activeBtn
+                        : `border-transparent ${theme.hover}`
+                    }`}
+                    title="Toggle ~62-char line-length guide"
+                  >
+                    <Ruler className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setFocusMode((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-sm border transition-colors ${
+                      focusMode
+                        ? theme.activeBtn
+                        : `border-transparent ${theme.hover}`
+                    }`}
+                    title="Typewriter / focus mode"
+                  >
+                    <Focus className="w-3.5 h-3.5" />
+                    <span className="hidden xl:inline">Focus</span>
+                  </button>
+                  <span className="mx-0.5 h-4 w-px bg-current/15" />
+                </div>
 
-                <span className={`mx-1 h-4 w-px bg-current/15`} />
-
-                {/* Marginalia & Snapshots */}
+                {/* Core actions */}
                 <button
-                  onClick={() =>
-                    setDrawer((d) => (d === "notes" ? null : "notes"))
-                  }
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setDrawer((d) => (d === "notes" ? null : "notes"));
+                  }}
                   className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-sm border transition-colors ${
-                    drawer === "notes" ? theme.activeBtn : `border-transparent ${theme.hover}`
+                    drawer === "notes"
+                      ? theme.activeBtn
+                      : `border-transparent ${theme.hover}`
                   }`}
-                  title="Marginalia / draft notes (excluded from exports)"
+                  title="Marginalia / draft notes"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Notes</span>
                 </button>
                 <button
-                  onClick={() =>
-                    setDrawer((d) => (d === "history" ? null : "history"))
-                  }
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setDrawer((d) => (d === "history" ? null : "history"));
+                  }}
                   className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-sm border transition-colors ${
-                    drawer === "history" ? theme.activeBtn : `border-transparent ${theme.hover}`
+                    drawer === "history"
+                      ? theme.activeBtn
+                      : `border-transparent ${theme.hover}`
                   }`}
                   title="Revision snapshots"
                 >
@@ -716,56 +764,166 @@ export default function App() {
                   </span>
                 </button>
                 <button
-                  onClick={() => recordSnapshot("Manual")}
-                  className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-sm ${theme.hover} transition-colors`}
-                  title="Save snapshot now"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">Snap</span>
-                </button>
-
-                <span className={`mx-1 h-4 w-px bg-current/15`} />
-
-                {/* Export & delete */}
-                <button
                   onClick={() => copyPoem(activePoem)}
                   className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-sm ${theme.hover} transition-colors`}
                   title="Copy poem"
                 >
                   <Copy className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{copied ? "Copied" : "Copy"}</span>
+                  <span className="hidden sm:inline">
+                    {copied ? "Copied" : "Copy"}
+                  </span>
                 </button>
+
+                {/* Desktop-only snap, exports, delete */}
+                <div className="hidden md:flex items-center gap-1">
+                  <span className="mx-0.5 h-4 w-px bg-current/15" />
+                  <button
+                    onClick={() => recordSnapshot("Manual")}
+                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-sm ${theme.hover} transition-colors`}
+                    title="Save snapshot now"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span className="hidden xl:inline">Snap</span>
+                  </button>
+                  <button
+                    onClick={() => exportTxt(activePoem)}
+                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-sm ${theme.hover} transition-colors`}
+                    title="Export plain text"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>.txt</span>
+                  </button>
+                  <button
+                    onClick={() => exportMd(activePoem)}
+                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-sm ${theme.hover} transition-colors`}
+                    title="Export Markdown"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>.md</span>
+                  </button>
+                  <button
+                    onClick={() => deletePoem(activePoem.id)}
+                    className={`p-1.5 rounded-sm ${theme.hover} transition-colors`}
+                    title="Delete"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Mobile overflow menu */}
                 <button
-                  onClick={() => exportTxt(activePoem)}
-                  className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-sm ${theme.hover} transition-colors`}
-                  title="Export plain text (no marginalia)"
+                  onClick={() => setMoreOpen((o) => !o)}
+                  className={`md:hidden p-1.5 rounded-sm border transition-colors ${
+                    moreOpen
+                      ? theme.activeBtn
+                      : `border-transparent ${theme.hover}`
+                  }`}
+                  aria-label="More actions"
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  .txt
-                </button>
-                <button
-                  onClick={() => exportMd(activePoem)}
-                  className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-sm ${theme.hover} transition-colors`}
-                  title="Export Markdown (no marginalia)"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  .md
-                </button>
-                <button
-                  onClick={() => deletePoem(activePoem.id)}
-                  className={`p-1.5 rounded-sm ${theme.hover} transition-colors`}
-                  title="Delete"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <MoreHorizontal className="w-4 h-4" />
                 </button>
               </div>
+
+              {moreOpen && (
+                <div
+                  className={`md:hidden absolute right-4 top-full mt-2 z-40 w-52 rounded-sm border ${theme.drawer} p-1.5 text-xs flex flex-col gap-0.5 shadow-lg`}
+                >
+                  <button
+                    onClick={() => {
+                      setShowLineNumbers((v) => !v);
+                      setMoreOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-sm ${theme.hover}`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ListOrdered className="w-3.5 h-3.5" />
+                      Line numbers
+                    </span>
+                    <span className={theme.muted}>
+                      {showLineNumbers ? "On" : "Off"}
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setShowMeasureGuide((v) => !v);
+                      setMoreOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-sm ${theme.hover}`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Ruler className="w-3.5 h-3.5" />
+                      62ch guide
+                    </span>
+                    <span className={theme.muted}>
+                      {showMeasureGuide ? "On" : "Off"}
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setFocusMode((v) => !v);
+                      setMoreOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-sm ${theme.hover}`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Focus className="w-3.5 h-3.5" />
+                      Focus mode
+                    </span>
+                    <span className={theme.muted}>
+                      {focusMode ? "On" : "Off"}
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      recordSnapshot("Manual");
+                      setMoreOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-sm ${theme.hover}`}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    Save snapshot
+                  </button>
+                  <div className={`my-1 border-t ${theme.rule}`} />
+                  <button
+                    onClick={() => {
+                      exportTxt(activePoem);
+                      setMoreOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-sm ${theme.hover}`}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    Export .txt
+                  </button>
+                  <button
+                    onClick={() => {
+                      exportMd(activePoem);
+                      setMoreOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-sm ${theme.hover}`}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Export .md
+                  </button>
+                  <div className={`my-1 border-t ${theme.rule}`} />
+                  <button
+                    onClick={() => {
+                      setMoreOpen(false);
+                      deletePoem(activePoem.id);
+                    }}
+                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-sm ${theme.hover}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete draft
+                  </button>
+                </div>
+              )}
             </header>
 
-            <div className="flex-1 flex min-h-0 overflow-hidden">
+            <div className="flex-1 flex min-h-0 overflow-hidden relative">
               {/* Editor Column */}
               <div
                 ref={sheetScrollRef}
-                className="flex-1 overflow-y-auto px-5 md:px-14 py-10 md:py-12"
+                className="flex-1 overflow-y-auto px-5 sm:px-10 lg:px-14 py-8 sm:py-12"
               >
                 <div
                   key={activePoem.id}
@@ -775,10 +933,12 @@ export default function App() {
                     value={activePoem.title}
                     onChange={(e) => updatePoem({ title: e.target.value })}
                     placeholder="Untitled"
-                    className="w-full bg-transparent font-serif italic text-[2rem] tracking-[-0.015em] focus:outline-none placeholder:opacity-30"
+                    className="w-full bg-transparent font-serif italic text-[1.85rem] sm:text-[2rem] tracking-[-0.015em] focus:outline-none placeholder:opacity-30"
                   />
 
-                  <div className={`mt-3.5 flex items-center gap-2 text-xs ${theme.muted}`}>
+                  <div
+                    className={`mt-3.5 flex items-center gap-2 text-xs ${theme.muted}`}
+                  >
                     <Tag className="w-3.5 h-3.5 shrink-0 opacity-75" />
                     <input
                       value={tagsText}
@@ -810,7 +970,7 @@ export default function App() {
                     {showLineNumbers && (
                       <div
                         aria-hidden="true"
-                        className={`select-none pr-4 pt-[2px] text-right font-mono text-[11px] leading-[37px] tabular-nums shrink-0 ${theme.muted} opacity-55`}
+                        className={`select-none pr-3 sm:pr-4 pt-[2px] text-right font-mono text-[11px] leading-[37px] tabular-nums shrink-0 ${theme.muted} opacity-55`}
                       >
                         {bodyLines.map((_, idx) => (
                           <div
@@ -860,39 +1020,43 @@ export default function App() {
               {/* Marginalia / Revision History Drawer */}
               {drawer && (
                 <aside
-                  className={`w-full sm:w-80 shrink-0 border-l ${theme.drawer} flex flex-col overflow-hidden`}
+                  className={`fixed inset-0 z-30 sm:static sm:z-auto w-full sm:w-80 lg:w-96 shrink-0 sm:border-l ${theme.drawer} flex flex-col overflow-hidden`}
                 >
-                  <div className={`px-5 py-4 border-b ${theme.rule} flex items-center justify-between`}>
+                  <div
+                    className={`px-5 py-4 pt-6 sm:pt-4 border-b ${theme.rule} flex items-center justify-between gap-3 shrink-0`}
+                  >
                     <span className="text-xs tracking-[0.12em] uppercase opacity-80">
                       {drawer === "notes" ? "Marginalia" : "Snapshots"}
                     </span>
                     <button
                       onClick={() => setDrawer(null)}
-                      className={`p-1 rounded-sm ${theme.muted} ${theme.hover}`}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-sm border ${theme.button}`}
                       aria-label="Close drawer"
                     >
-                      <X className="w-4 h-4" />
+                      <X className="w-3.5 h-3.5" />
+                      <span className="sm:hidden">Done</span>
                     </button>
                   </div>
 
                   {drawer === "notes" ? (
-                    <div className="flex-1 p-5 flex flex-col">
-                      <p className={`text-[11px] mb-3 ${theme.muted}`}>
-                        Rhymes, imagery, or revision notes. Kept out of .txt and .md exports.
+                    <div className="flex-1 p-5 pb-8 sm:pb-5 flex flex-col min-h-0">
+                      <p className={`text-xs leading-relaxed mb-4 ${theme.muted}`}>
+                        Rhymes, imagery, or revision notes. Excluded from .txt
+                        and .md exports.
                       </p>
                       <textarea
                         value={activePoem.notes || ""}
                         onChange={(e) => updatePoem({ notes: e.target.value })}
                         placeholder="Jot notes in the margin..."
-                        className="flex-1 w-full bg-transparent font-serif text-sm leading-relaxed resize-none focus:outline-none placeholder:opacity-35"
+                        className="flex-1 w-full bg-transparent font-serif text-[15px] leading-relaxed resize-none focus:outline-none placeholder:opacity-35"
                       />
                     </div>
                   ) : (
-                    <div className="flex-1 overflow-y-auto divide-y divide-current/10">
-                      <div className="p-4">
+                    <div className="flex-1 overflow-y-auto pb-8 sm:pb-4 flex flex-col">
+                      <div className={`p-4 border-b ${theme.rule} shrink-0`}>
                         <button
                           onClick={() => recordSnapshot("Manual")}
-                          className={`w-full py-2 px-3 text-xs border rounded-sm ${theme.button} inline-flex items-center justify-center gap-1.5`}
+                          className={`w-full py-2.5 px-3 text-xs border rounded-sm ${theme.button} inline-flex items-center justify-center gap-1.5`}
                         >
                           <Camera className="w-3.5 h-3.5" />
                           Save current snapshot
@@ -900,30 +1064,38 @@ export default function App() {
                       </div>
 
                       {(activePoem.snapshots || []).length === 0 ? (
-                        <div className={`px-5 py-10 text-center text-xs ${theme.muted}`}>
-                          No checkpoints yet. Snapshots save automatically on blur or on demand.
+                        <div
+                          className={`px-5 py-12 text-center text-xs ${theme.muted}`}
+                        >
+                          No checkpoints yet. Snapshots save automatically on blur
+                          or on demand.
                         </div>
                       ) : (
                         <>
-                          <div className="divide-y divide-current/10">
+                          <div className="divide-y divide-current/10 max-h-[45dvh] sm:max-h-72 overflow-y-auto shrink-0">
                             {activePoem.snapshots.map((snap) => {
                               const isSelected = selectedSnapshot?.id === snap.id;
                               return (
                                 <button
                                   key={snap.id}
                                   onClick={() => setSelectedSnapId(snap.id)}
-                                  className={`w-full text-left px-5 py-3 text-xs transition-colors ${
+                                  className={`w-full text-left px-5 py-3.5 text-xs transition-colors ${
                                     isSelected ? theme.active : theme.hover
                                   }`}
                                 >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="tabular-nums font-medium">
+                                  <div className="flex items-center justify-between gap-3">
+                                    <span className="tabular-nums font-medium shrink-0">
                                       {formatSnapshotTime(snap.createdAt)}
                                     </span>
-                                    <span className={theme.muted}>{snap.reason}</span>
+                                    <span className={`truncate ${theme.muted}`}>
+                                      {snap.reason}
+                                    </span>
                                   </div>
-                                  <p className={`mt-1 truncate ${theme.muted}`}>
-                                    {countLines(snap.body)} lines · {countWords(snap.body)} words
+                                  <p
+                                    className={`mt-1 tabular-nums ${theme.muted}`}
+                                  >
+                                    {countLines(snap.body)} lines ·{" "}
+                                    {countWords(snap.body)} words
                                   </p>
                                 </button>
                               );
@@ -931,20 +1103,26 @@ export default function App() {
                           </div>
 
                           {selectedSnapshot && (
-                            <div className={`p-5 border-t ${theme.rule}`}>
-                              <div className="flex items-center justify-between gap-2 mb-3">
-                                <span className={`text-[11px] ${theme.muted}`}>
+                            <div
+                              className={`p-5 border-t ${theme.rule} flex-1 flex flex-col min-h-0`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-3 shrink-0">
+                                <span
+                                  className={`text-[11px] uppercase tracking-wider ${theme.muted}`}
+                                >
                                   Preview
                                 </span>
                                 <button
-                                  onClick={() => restoreSnapshot(selectedSnapshot)}
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs border rounded-sm ${theme.button}`}
+                                  onClick={() =>
+                                    restoreSnapshot(selectedSnapshot)
+                                  }
+                                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border rounded-sm shrink-0 ${theme.button}`}
                                 >
-                                  <RotateCcw className="w-3 h-3" />
+                                  <RotateCcw className="w-3.5 h-3.5" />
                                   Restore
                                 </button>
                               </div>
-                              <pre className="whitespace-pre-wrap font-serif text-xs leading-relaxed opacity-85 max-h-60 overflow-y-auto">
+                              <pre className="whitespace-pre-wrap break-words font-serif text-sm leading-relaxed opacity-90 overflow-y-auto">
                                 {selectedSnapshot.body}
                               </pre>
                             </div>
@@ -958,7 +1136,7 @@ export default function App() {
             </div>
 
             <footer
-              className={`px-5 md:px-8 py-3 border-t ${theme.rule} flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums ${theme.muted} transition-all duration-500 ${
+              className={`px-4 sm:px-6 lg:px-8 py-3 border-t ${theme.rule} flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums ${theme.muted} transition-all duration-500 ${
                 dimChrome ? "opacity-25 hover:opacity-100" : "opacity-100"
               }`}
             >
@@ -987,7 +1165,9 @@ export default function App() {
             className={`flex-1 flex flex-col items-center justify-center px-6 text-center ${theme.muted}`}
           >
             <Feather className="w-5 h-5 mb-3 opacity-45" />
-            <p className="font-serif italic text-lg">Select a draft or open a new sheet.</p>
+            <p className="font-serif italic text-lg">
+              Select a draft or open a new sheet.
+            </p>
             <button
               onClick={() => createPoem("")}
               className={`mt-5 px-4 py-2 text-xs border rounded-sm ${theme.button} transition-all duration-200`}
